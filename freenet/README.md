@@ -60,14 +60,43 @@ Freenet is a cryptographically verifiable, serverless, peer-to-peer web and data
 
 ---
 
-## Comparison Summary: When to Choose Freenet
+## Limitations, Downsides & Fit for Data Analytics / AI
 
-| Scenario | Why Choose Freenet? |
-| :--- | :--- |
-| **Distributing large files / datasets / models** | Eliminates cloud egress and CDN bandwidth bills. |
-| **High-traffic or viral publishing** | Content gets faster and more resilient the more people view it. |
-| **Decentralized social, chat, or wiki apps** | Dynamic state updates via Wasm without paying for backend servers. |
-| **High-threat censorship environments** | Fully decentralized, no DNS or origin host to block or seize. |
+While Freenet is powerful for broadcast distribution and censorship-resistant apps, it has fundamental architectural tradeoffs that make it **poorly suited as a general backend for modern data analytics and AI services**:
+
+### 1. Poor for Sparse, Long-Tail, or Irregularly Accessed Data ("Use It or Lose It")
+- **LRU Cache Eviction:** Volunteer peer nodes allocate bounded disk space (e.g., 10–50 GB). Unaccessed data is pruned via Least Recently Used (LRU) eviction. If a dataset, partition, or historical log is queried only once a quarter, the network will drop it unless you continuously operate your own always-on "pinning" node.
+- **Cold-Start Latency & Lookup Dropouts:** Rarely accessed keys require deep multi-hop routing ring traversals; if intermediate nodes went offline, queries time out with 404 / NotFound.
+- **No Query Pushdown / Filtering:** In OLAP (DuckDB, ClickHouse, BigQuery), queries like `SELECT WHERE customer_id = 'X'` only read indexed subsets. On Freenet, without a remote query engine, you would need to download **all historical contract blobs over P2P** to do the filtering client-side.
+
+### 2. No Distributed SQL / OLAP / Vector Indexing
+- Freenet is a Key-Value contract state store, not an analytics database. It has no columnar layout, no distributed query planner, no joins across contracts, and no vector indexing (HNSW/IVF) for RAG pipelines.
+
+### 3. Latency Overhead (Seconds vs. Milliseconds)
+- Interactive analytics dashboards expect <100ms response times. Traversal across a global consumer-grade P2P network introduces high multi-hop network latency (hundreds of milliseconds to seconds).
+
+### 4. Zero GPU Compute in Sandboxed Wasm
+- Modern AI requires hardware acceleration (NVIDIA CUDA / Tensor Cores / unified memory). Freenet contract execution runs strictly within a deterministic WebAssembly CPU sandbox on volunteer nodes—it cannot dispatch GPU kernels for heavy LLM training or inference.
+
+### 5. Data Privacy & Compliance (GDPR / HIPAA)
+- Public contract state is stored and routed across third-party stranger machines.
+- **No Private Server-Side Analytics:** Encrypting state protects data in transit/rest, but prevents volunteer nodes from indexing or aggregating it.
+- **Impossibility of Deletion:** Cryptographic immutability and decentralized caching conflict directly with GDPR "Right to be Forgotten" mandates.
+
+---
+
+## Decision Matrix: Workload Fit
+
+| Workload / Use Case | Fit on Freenet? | Recommended Alternative |
+| :--- | :---: | :--- |
+| **Open Weights / Model Checkpoint Distribution (10–70 GB)** | **Excellent** | Avoids thousands in AWS S3 / CloudFront egress costs. |
+| **Broadcast / Viral Static or Dynamic Content** | **Excellent** | Network capacity automatically scales with demand. |
+| **Censorship-Resistant Social / Wiki / Chat Frontends** | **Good** | Wasm contracts eliminate central servers/DBs. |
+| **Client-Side Edge AI (Wasm + WebGPU in Browser)** | **Good** | Host frontend & small model weights; inference is local. |
+| **Sparse / Historical Data Warehousing** | ❌ **Poor** | S3 / GCS / R2 + Parquet / Iceberg / Glacier. |
+| **Interactive OLAP Dashboards (BI, ClickHouse, DuckDB)** | ❌ **Poor** | DuckDB, ClickHouse, BigQuery, Snowflake. |
+| **LLM Inference / Fine-Tuning Server Backend** | ❌ **Poor** | Dedicated GPU instances (vLLM, Ollama, Modal, RunPod). |
+| **Vector Database / Semantic Search (RAG)** | ❌ **Poor** | Qdrant, Milvus, pgvector, Chroma. |
 
 ---
 
