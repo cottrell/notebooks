@@ -7,7 +7,7 @@ install:
 
 update:
 	type agentsview || curl -fsSL https://agentsview.io/install.sh | bash
-	agentsview update
+	agentsview update --yes
 
 HOST ?= 0.0.0.0
 PORT ?= 8088
